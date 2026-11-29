@@ -163,7 +163,10 @@ async def enforce_device_proof(
 
     device = await _cached_device(request, effective_device)
     if device.get("status") != "ACTIVE":
-        raise ApiError(401, "device_inactive", "This device has been suspended or revoked.")
+        # Remote-control commands must still reach suspended or revoked devices,
+        # otherwise suspend/revoke/wipe could never be delivered.
+        if "/commands" not in signed_path:
+            raise ApiError(401, "device_inactive", "This device has been suspended or revoked.")
     if (
         UUID(str(device.get("user_id"))) != principal.user_id
         or UUID(str(device.get("tenant_id"))) != principal.tenant_id
