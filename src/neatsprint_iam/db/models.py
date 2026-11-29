@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 USER_STATUSES = ("INVITED", "ACTIVE", "DISABLED")
+ERASURE_STATUSES = ("PENDING", "RUNNING", "COMPLETED", "FAILED")
 
 
 class User(Base, TenantMixin, TimestampMixin, SoftDeleteMixin):
@@ -253,6 +254,35 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ErasureRequest(Base, TenantMixin):
+    """Self-service GDPR erasure job (NFR-SEC-07).
+
+    Identity is anonymised synchronously in the worker; monitoring captures are
+    purged through the Monitoring internal API. Work history is retained against the
+    anonymised user id for tenant reporting.
+    """
+
+    __tablename__ = "erasure_requests"
+    __table_args__ = (
+        Index("ix_erasure_requests_user", "tenant_id", "user_id", "requested_at"),
+        CheckConstraint(
+            "status IN ('PENDING','RUNNING','COMPLETED','FAILED')", name="status"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=new_id
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING")
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    detail: Mapped[str | None] = mapped_column(Text)
 
 
 class Notification(Base, TenantMixin, TimestampMixin):
