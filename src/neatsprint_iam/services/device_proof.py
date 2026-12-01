@@ -92,11 +92,16 @@ async def _cached_device(request: Request, device_id: UUID) -> dict[str, Any]:
 
     settings = request.app.state.settings
     headers = {"X-Service-Token": settings.service_token or ""}
-    async with httpx.AsyncClient(timeout=3) as client:
-        response = await client.get(
-            f"{settings.monitoring_internal_url}/internal/devices/{device_id}",
-            headers=headers,
-        )
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            response = await client.get(
+                f"{settings.monitoring_internal_url}/internal/devices/{device_id}",
+                headers=headers,
+            )
+    except httpx.HTTPError as exc:
+        raise ApiError(
+            503, "device_lookup_failed", "The device registry is unavailable."
+        ) from exc
     if response.status_code == 404:
         raise ApiError(401, "device_unknown", "This device is not registered.")
     if response.status_code >= 400:

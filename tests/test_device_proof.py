@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from types import SimpleNamespace
+from uuid import uuid4
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from neatsprint_lib.errors import ApiError
 
+from neatsprint_iam.services import device_proof
 from neatsprint_iam.services.device_proof import (
     body_hash,
     canonical_message,
@@ -86,3 +90,32 @@ def test_parse_proof_rejects_malformed_headers(header: str) -> None:
     with pytest.raises(ApiError) as error:
         parse_proof(header)
     assert error.value.code == "device_proof_invalid"
+
+async def test_device_lookup_outage_is_a_503(monkeypatch: pytest.MonkeyPatch) -> None:
+    class BrokenClient:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        async def __aenter__(self) -> BrokenClient:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def get(self, *args: object, **kwargs: object) -> None:
+            raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(device_proof.httpx, "AsyncClient", BrokenClient)
+    request = SimpleNamespace(
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                redis=None,
+                settings=SimpleNamespace(
+                    service_token=None, monitoring_internal_url="http://monitoring"
+                ),
+            )
+        )
+    )
+    with pytest.raises(ApiError) as error:
+        await device_proof._cached_device(request, uuid4())
+    assert error.value.code == "device_lookup_failed"
