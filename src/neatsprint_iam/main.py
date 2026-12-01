@@ -20,6 +20,7 @@ from redis.asyncio import Redis
 
 from neatsprint_iam.api.audit import router as audit_router
 from neatsprint_iam.api.auth import router as auth_router
+from neatsprint_iam.api.device_link import router as device_link_router
 from neatsprint_iam.api.internal import router as internal_router
 from neatsprint_iam.api.invitations import router as invitations_router
 from neatsprint_iam.api.notifications import router as notifications_router
@@ -167,6 +168,7 @@ async def ping() -> dict[str, str]:
 
 
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(device_link_router, prefix="/api/v1")
 app.include_router(audit_router, prefix="/api/v1")
 app.include_router(social_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")

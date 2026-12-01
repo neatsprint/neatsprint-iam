@@ -56,3 +56,20 @@ async def send_password_reset(request: Request, *, to: str, token: str) -> None:
             "The link expires in 30 minutes. If you did not request it, ignore this email."
         ),
     )
+
+
+async def send_device_link_notice(
+    request: Request, *, to: str, device_name: str, ip: str | None
+) -> None:
+    await send_email(
+        request,
+        to=to,
+        subject="New device signed in to NeatSprint",
+        body=(
+            "A desktop agent was just linked to your account.\n\n"
+            f"Device: {device_name}\n"
+            f"Address: {ip or 'unknown'}\n\n"
+            "If this was you, no action is needed. If it was not, revoke the device and change "
+            "your password immediately."
+        ),
+    )
