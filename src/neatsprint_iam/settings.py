@@ -24,6 +24,11 @@ class Settings(ServiceSettings):
     events_consumer_group: str = "iam-notifications"
     web_base_url: str = "http://localhost:3000"
 
+    device_link_ttl_seconds: int = 300
+    device_link_poll_wait_seconds: int = 20
+    device_link_nonce_ttl_seconds: int = 120
+    device_link_start_budget: int = 10
+
     smtp_host: str = "mailpit"
     smtp_port: int = 1025
     smtp_from: str = "NeatSprint <no-reply@neatsprint.local>"

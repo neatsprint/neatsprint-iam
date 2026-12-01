@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
@@ -175,3 +176,21 @@ class BootstrapUserRequest(BaseModel):
 class UserLookupRequest(BaseModel):
     tenant_id: UUID
     user_ids: list[UUID] = Field(min_length=1, max_length=200)
+
+
+class DeviceLinkStartRequest(BaseModel):
+    device_name: str = Field(min_length=1, max_length=64)
+    platform: Literal["WINDOWS", "MACOS", "LINUX"]
+    public_key: str = Field(min_length=40, max_length=128)
+    code_challenge: str = Field(min_length=43, max_length=43)
+    agent_version: str | None = Field(default=None, max_length=32)
+
+
+class DeviceLinkApproveRequest(BaseModel):
+    user_code: str = Field(min_length=8, max_length=16)
+    decision: Literal["APPROVE", "DENY"]
+
+
+class DeviceLinkPollRequest(BaseModel):
+    link_id: UUID
+    code_verifier: str = Field(min_length=32, max_length=128)
