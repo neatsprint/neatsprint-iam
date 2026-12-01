@@ -50,4 +50,5 @@ uv run mypy src
 - Tenant scoping: every tenant-owned query filters `tenant_id` (docs/SECURITY.md).
 - Errors: raise `neatsprint_lib.errors.ApiError`; never hand-build error JSON.
 - Logs: JSON via `neatsprint_lib.logging`; no PII, tokens or screenshot content.
-- Contracts: publish OpenAPI to `neatsprint-contracts` when an endpoint changes.
+- Contracts: regenerate `neatsprint-contracts/openapi/iam.yaml` with
+  `uv run python scripts/export_openapi.py` whenever an endpoint changes; platform CI fails on drift.
