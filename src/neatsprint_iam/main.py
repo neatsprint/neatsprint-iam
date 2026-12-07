@@ -30,7 +30,10 @@ from neatsprint_iam.api.social import router as social_router
 from neatsprint_iam.api.users import router as users_router
 from neatsprint_iam.security.keys import load_or_create_keys
 from neatsprint_iam.security.tokens import jwks
-from neatsprint_iam.services.accounts import ensure_permission_catalogue
+from neatsprint_iam.services.accounts import (
+    ensure_permission_catalogue,
+    sync_system_roles,
+)
 from neatsprint_iam.services.event_consumer import run_consumer
 from neatsprint_iam.settings import settings
 
@@ -80,6 +83,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
             async with app.state.session_factory() as session:
                 await ensure_permission_catalogue(session)
+                await sync_system_roles(session)
         except Exception:  # noqa: BLE001 - readiness reports an unusable database
             logger.exception("permission_catalogue_seed_failed")
 

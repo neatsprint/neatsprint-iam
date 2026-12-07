@@ -163,6 +163,22 @@ async def ensure_system_roles(session: AsyncSession, tenant_id: UUID) -> list[Ro
     return list(result.scalars().all())
 
 
+async def sync_system_roles(session: AsyncSession) -> int:
+    """Reconcile system-role permissions for every existing tenant (idempotent).
+
+    New permissions added to ``ROLE_PERMISSIONS`` (for example
+    ``work:idle:review``) reach existing tenants on the next startup without a
+    manual bootstrap call. Returns the number of tenants synced.
+    """
+    tenant_ids = (
+        (await session.execute(select(Role.tenant_id).distinct())).scalars().all()
+    )
+    for tenant_id in tenant_ids:
+        if tenant_id is not None:
+            await ensure_system_roles(session, tenant_id)
+    return len(tenant_ids)
+
+
 async def create_user(
     session: AsyncSession,
     *,
