@@ -42,3 +42,21 @@ def test_multiple_roles_union_permissions() -> None:
     combined = permissions_for_roles(["MEMBER", "LEAD"])
     assert "work:log:view_team" in combined
     assert "task:item:create" in combined
+
+
+def test_idle_review_granted_to_supervisors() -> None:
+    for role in ("OWNER", "ADMIN", "MANAGER", "LEAD"):
+        assert "work:idle:review" in ROLE_PERMISSIONS[role], role
+    for role in ("MEMBER", "VIEWER"):
+        assert "work:idle:review" not in ROLE_PERMISSIONS[role], role
+
+
+def test_manager_keeps_monitoring_permissions() -> None:
+    manager = ROLE_PERMISSIONS["MANAGER"]
+    assert "monitor:data:view_team" in manager
+    assert "monitor:device:manage" in manager
+
+
+def test_idle_reviewers_can_view_team_time() -> None:
+    for role in ("MANAGER", "LEAD"):
+        assert "work:log:view_team" in ROLE_PERMISSIONS[role], role
