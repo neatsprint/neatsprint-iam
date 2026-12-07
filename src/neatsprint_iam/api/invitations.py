@@ -3,7 +3,9 @@ from __future__ import annotations
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
+from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 from neatsprint_lib.auth import Principal, require_permission
@@ -45,6 +47,26 @@ def _out(invitation: Invitation, dev_token: str | None = None) -> InvitationOut:
         revoked_at=invitation.revoked_at,
         dev_token=dev_token,
     )
+
+
+async def _tenant_name(request: Request, tenant_id: UUID) -> str | None:
+    """Best effort: the invitee sees which workspace they are joining."""
+    settings = request.app.state.settings
+    token = settings.service_token or settings.bootstrap_token
+    if not token:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            response = await client.get(
+                f"{settings.core_internal_url}/internal/tenants/{tenant_id}/display-settings",
+                headers={"X-Bootstrap-Token": token},
+            )
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+    data = response.json().get("data")
+    return data.get("name") if isinstance(data, dict) else None
 
 
 @router.post("/invitations", status_code=status.HTTP_201_CREATED, summary="Invite a user")
@@ -237,6 +259,39 @@ async def resend_invitation(
     return JSONResponse(
         envelope(request, _out(invitation, dev_token).model_dump(mode="json")),
         status_code=status.HTTP_201_CREATED,
+    )
+
+
+@router.get("/invitations/preview", summary="Preview an invitation")
+async def preview_invitation(
+    token: str, request: Request, session: TenantSessionDep
+) -> JSONResponse:
+    invitation = (
+        await session.execute(
+            select(Invitation).where(Invitation.token_hash == hash_token(token))
+        )
+    ).scalar_one_or_none()
+    if invitation is None:
+        raise ApiError(404, "invitation_not_found", "This invitation is not valid.")
+
+    now = datetime.now(tz=UTC)
+    if invitation.revoked_at is not None or invitation.accepted_at is not None:
+        invitation_state = "USED"
+    elif invitation.expires_at <= now:
+        invitation_state = "EXPIRED"
+    else:
+        invitation_state = "VALID"
+
+    return JSONResponse(
+        envelope(
+            request,
+            {
+                "email": invitation.email,
+                "tenant_name": await _tenant_name(request, invitation.tenant_id),
+                "status": invitation_state,
+                "expires_at": invitation.expires_at.isoformat(),
+            },
+        )
     )
 
 
