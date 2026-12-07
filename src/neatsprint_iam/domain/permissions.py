@@ -57,7 +57,10 @@ ALL = frozenset(PERMISSIONS)
 
 _SYSTEM_ROLE_NAMES = {
     "OWNER": ("Owner", "Full control of the tenant"),
-    "ADMIN": ("Administrator", "Manages users, roles and all projects; tenant settings stay with the owner"),
+    "ADMIN": (
+        "Administrator",
+        "Manages users, roles and all projects; tenant settings stay with the owner",
+    ),
     "MANAGER": ("Project Manager", "Plans work, manages teams and reviews delivery"),
     "LEAD": ("Team Lead", "Runs the team board and membership"),
     "MEMBER": ("Team Member", "Executes work and tracks own time"),
