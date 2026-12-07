@@ -11,10 +11,12 @@ from neatsprint_lib.events import OutboxEvent as OutboxEvent  # noqa: F401 - reg
 from neatsprint_lib.ids import new_id
 from sqlalchemy import (
     ARRAY,
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -65,6 +67,35 @@ class UserCredential(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     must_change: Mapped[bool] = mapped_column(nullable=False, default=False)
+
+
+class UserMfa(Base, TenantMixin, TimestampMixin):
+    """Account-level TOTP enrolment (FR-IAM-10 / IMP-T22).
+
+    The secret is sealed with AES-256-GCM; recovery codes are Argon2 hashes.
+    A row can exist before ``confirmed_at`` is set (pending enrolment).
+    """
+
+    __tablename__ = "user_mfa"
+    __table_args__ = (
+        CheckConstraint(
+            "confirmed_at IS NULL OR last_used_step IS NOT NULL",
+            name="ck_user_mfa_confirmed_step",
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    secret_ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    secret_nonce: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_used_step: Mapped[int | None] = mapped_column(BigInteger)
+    recovery_hashes: Mapped[list[str]] = mapped_column(
+        ARRAY(String(255)), nullable=False, default=list
+    )
 
 
 class SocialAccount(Base):

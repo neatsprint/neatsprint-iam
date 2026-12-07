@@ -7,6 +7,7 @@ from neatsprint_iam.main import app
 PUBLIC_PATHS = {
     "/api/v1/iam/ping",
     "/api/v1/auth/login",
+    "/api/v1/auth/login/mfa",
     "/api/v1/auth/refresh",
     "/api/v1/auth/forgot-password",
     "/api/v1/auth/reset-password",

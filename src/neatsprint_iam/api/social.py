@@ -18,6 +18,7 @@ from neatsprint_iam.services.accounts import create_user, get_user_by_email
 from neatsprint_iam.services.audit import audit
 from neatsprint_iam.services.captcha import verify_captcha
 from neatsprint_iam.services.google import verify_google_id_token
+from neatsprint_iam.services.mfa import create_challenge_token, get_mfa
 from neatsprint_iam.services.session_tokens import start_session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -103,6 +104,19 @@ async def google_login(
         request=request,
     )
     await session.flush()
+    mfa = await get_mfa(session, user.id)
+    if mfa is not None and mfa.confirmed_at is not None:
+        settings = request.app.state.settings
+        challenge, expires_in = create_challenge_token(
+            request, user.id, user.tenant_id, settings
+        )
+        await session.commit()
+        return JSONResponse(
+            envelope(
+                request,
+                {"mfa_required": True, "mfa_token": challenge, "expires_in": expires_in},
+            )
+        )
     tokens = await start_session(
         request,
         session,

@@ -19,6 +19,7 @@ from neatsprint_iam.api.schemas import (
     DeviceSessionRequest,
     ForgotPasswordRequest,
     LoginRequest,
+    MfaLoginRequest,
     ProfileOut,
     RefreshRequest,
     ResetPasswordRequest,
@@ -31,6 +32,7 @@ from neatsprint_iam.db.models import (
     User,
     UserCredential,
 )
+from neatsprint_iam.security.mfa_crypto import unseal_secret
 from neatsprint_iam.security.passwords import (
     hash_password,
     needs_rehash,
@@ -53,6 +55,17 @@ from neatsprint_iam.services.device_proof import body_hash, enforce_device_proof
 from neatsprint_iam.services.lockout import clear as clear_lockout
 from neatsprint_iam.services.lockout import is_locked, record_failure
 from neatsprint_iam.services.mailer import send_password_reset
+from neatsprint_iam.services.mfa import (
+    clear_mfa_failures,
+    create_challenge_token,
+    get_mfa,
+    is_mfa_locked,
+    match_recovery_code,
+    record_mfa_failure,
+    required_for_roles,
+    verify_challenge_token,
+    verify_totp,
+)
 from neatsprint_iam.services.session_tokens import issue_tokens, start_session
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -107,12 +120,95 @@ async def login(
         credential.password_hash = hash_password(payload.password)
 
     await clear_lockout(redis, email)
+    mfa = await get_mfa(session, user.id)
+    if mfa is not None and mfa.confirmed_at is not None:
+        challenge, expires_in = create_challenge_token(
+            request, user.id, user.tenant_id, settings
+        )
+        await session.commit()
+        return JSONResponse(
+            envelope(
+                request,
+                {"mfa_required": True, "mfa_token": challenge, "expires_in": expires_in},
+            )
+        )
     tokens = await start_session(
         request,
         session,
         user,
         device_name=payload.device.name if payload.device else None,
         action="auth.login",
+    )
+    return JSONResponse(envelope(request, tokens.model_dump(mode="json")))
+
+
+@router.post("/login/mfa", response_model=None, summary="Complete an MFA challenge")
+async def login_mfa(
+    payload: MfaLoginRequest, request: Request, session: TenantSessionDep
+) -> JSONResponse:
+    settings = request.app.state.settings
+    redis = getattr(request.app.state, "redis", None)
+    user_id, tenant_id = verify_challenge_token(request, payload.mfa_token, settings)
+    if await is_mfa_locked(redis, user_id, settings):
+        raise ApiError(429, "mfa_rate_limited", "Too many codes. Try again later.")
+
+    user = await session.get(User, user_id)
+    if user is None or user.status != "ACTIVE" or user.tenant_id != tenant_id:
+        raise ApiError(401, "invalid_credentials", "This account is not active.")
+    mfa = await get_mfa(session, user.id)
+    if mfa is None or mfa.confirmed_at is None:
+        raise ApiError(409, "mfa_not_enrolled", "Multi-factor is not enabled.")
+
+    now = datetime.now(tz=UTC)
+    verified = False
+    recovery_used = False
+    if payload.recovery_code:
+        remaining = match_recovery_code(list(mfa.recovery_hashes), payload.recovery_code)
+        if remaining is not None:
+            mfa.recovery_hashes = remaining
+            mfa.updated_at = now
+            verified = True
+            recovery_used = True
+    elif payload.code:
+        secret = unseal_secret(
+            mfa.secret_ciphertext, mfa.secret_nonce, settings.mfa_encryption_key
+        )
+        step = verify_totp(secret, payload.code, mfa.last_used_step)
+        if step is not None:
+            mfa.last_used_step = step
+            mfa.updated_at = now
+            verified = True
+
+    if not verified:
+        await record_mfa_failure(redis, user.id, settings)
+        await audit(
+            session,
+            tenant_id=user.tenant_id,
+            actor_id=user.id,
+            action="mfa.challenge_failed",
+            target_type="user",
+            target_id=str(user.id),
+            request=request,
+        )
+        await session.commit()
+        raise ApiError(401, "invalid_mfa_code", "That code is not valid.")
+
+    await clear_mfa_failures(redis, user.id)
+    await audit(
+        session,
+        tenant_id=user.tenant_id,
+        actor_id=user.id,
+        action="mfa.recovery_used" if recovery_used else "mfa.challenge_ok",
+        target_type="user",
+        target_id=str(user.id),
+        request=request,
+    )
+    tokens = await start_session(
+        request,
+        session,
+        user,
+        device_name=payload.device.name if payload.device else None,
+        action="auth.mfa_login",
     )
     return JSONResponse(envelope(request, tokens.model_dump(mode="json")))
 
@@ -261,11 +357,13 @@ async def logout(principal: PrincipalDep, request: Request, session: TenantSessi
 
 @router.get("/me", summary="Current user profile and permissions")
 async def me(principal: PrincipalDep, request: Request, session: TenantSessionDep) -> JSONResponse:
+    settings = request.app.state.settings
     user = await session.get(User, principal.user_id)
     if user is None or user.status != "ACTIVE":
         raise ApiError(401, "invalid_credentials", "This account is not active.")
     roles = [role.code for role in await roles_for_user(session, user.id)]
     _, permissions = await effective_permissions(session, user.id)
+    mfa = await get_mfa(session, user.id)
     profile = ProfileOut(
         id=user.id,
         email=user.email,
@@ -278,6 +376,8 @@ async def me(principal: PrincipalDep, request: Request, session: TenantSessionDe
         roles=roles,
         permissions=permissions,
         last_login_at=user.last_login_at,
+        mfa_required=required_for_roles(roles, settings),
+        mfa_enrolled=bool(mfa and mfa.confirmed_at is not None),
     )
     return JSONResponse(envelope(request, profile.model_dump(mode="json")))
 
