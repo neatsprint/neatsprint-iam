@@ -15,6 +15,7 @@ PUBLIC_PATHS = {
     "/api/v1/auth/device-link/start",
     "/api/v1/auth/device-link/poll",
     "/api/v1/iam/invitations/accept",
+    "/api/v1/iam/invitations/preview",
 }
 
 
