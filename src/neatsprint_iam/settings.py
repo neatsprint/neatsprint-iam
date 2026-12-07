@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Literal
+
 from neatsprint_lib.settings import ServiceSettings
 
 
@@ -12,6 +16,17 @@ class Settings(ServiceSettings):
     password_min_length: int = 10
     login_max_failures: int = 5
     login_failure_window_minutes: int = 15
+
+    # Account-level TOTP MFA (FR-IAM-10 / IMP-T22). "off" issues tokens normally,
+    # "grace" warns required users, "on" is the public-launch posture.
+    mfa_enforcement: Literal["off", "grace", "on"] = "off"
+    mfa_required_roles: str = "OWNER,ADMIN"
+    mfa_encryption_key: str | None = None
+    mfa_issuer: str = "NeatSprint"
+    mfa_challenge_minutes: int = 5
+    mfa_max_failures: int = 5
+    mfa_failure_window_minutes: int = 15
+    mfa_recovery_codes: int = 10
 
     bootstrap_token: str | None = None
     core_internal_url: str = "http://neatsprint-core:8000"
@@ -45,6 +60,14 @@ class Settings(ServiceSettings):
     s3_access_key: str | None = None
     s3_secret_key: str | None = None
     s3_region: str = "us-east-1"
+
+    @property
+    def mfa_required_role_codes(self) -> frozenset[str]:
+        return frozenset(
+            code.strip().upper()
+            for code in self.mfa_required_roles.split(",")
+            if code.strip()
+        )
 
 
 settings = Settings()

@@ -85,6 +85,52 @@ class ProfileOut(BaseModel):
     roles: list[str]
     permissions: list[str]
     last_login_at: datetime | None
+    mfa_required: bool = False
+    mfa_enrolled: bool = False
+
+
+class MfaStatusOut(BaseModel):
+    enrolled: bool
+    confirmed: bool
+    required: bool
+    enforcement: Literal["off", "grace", "on"]
+    recovery_codes_remaining: int
+
+
+class MfaStartOut(BaseModel):
+    secret: str
+    otpauth_url: str
+    qr_svg: str
+
+
+class MfaConfirmRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=8)
+
+
+class MfaConfirmOut(BaseModel):
+    recovery_codes: list[str]
+
+
+class MfaCodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=8)
+
+
+class MfaPasswordCodeRequest(BaseModel):
+    password: str | None = Field(default=None, max_length=256)
+    code: str = Field(min_length=6, max_length=8)
+
+
+class MfaLoginRequest(BaseModel):
+    mfa_token: str = Field(min_length=20, max_length=4096)
+    code: str | None = Field(default=None, max_length=32)
+    recovery_code: str | None = Field(default=None, max_length=32)
+    device: DeviceInfo | None = None
+
+
+class MfaChallengeOut(BaseModel):
+    mfa_required: bool = True
+    mfa_token: str
+    expires_in: int
 
 
 class UserOut(BaseModel):
