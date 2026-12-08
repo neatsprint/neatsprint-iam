@@ -14,6 +14,8 @@ PERMISSIONS: MappingProxyType[str, str] = MappingProxyType(
         "core:user:read": "Read users in the tenant",
         "core:user:invite": "Invite users to the tenant",
         "core:user:update": "Update or deactivate users",
+        "core:apikey:manage": "Create and revoke tenant API keys",
+        "core:webhook:manage": "Configure outbound webhook endpoints",
         "task:project:view": "View projects",
         "task:project:create": "Create projects",
         "task:project:edit": "Edit project settings",

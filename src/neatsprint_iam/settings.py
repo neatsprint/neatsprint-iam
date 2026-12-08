@@ -28,6 +28,13 @@ class Settings(ServiceSettings):
     mfa_failure_window_minutes: int = 15
     mfa_recovery_codes: int = 10
 
+    # Public API keys and outbound webhooks (P2-T14, ADR-029).
+    api_key_token_minutes: int = 15
+    integration_encryption_key: str | None = None
+    webhook_poll_seconds: int = 5
+    webhook_allow_private_hosts: bool = True
+    webhook_worker_enabled: bool = True
+
     bootstrap_token: str | None = None
     core_internal_url: str = "http://neatsprint-core:8000"
     monitoring_internal_url: str = "http://neatsprint-monitoring:8000"

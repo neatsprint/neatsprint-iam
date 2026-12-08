@@ -27,6 +27,7 @@ from neatsprint_iam.services.assignment_email import (
     render_assignment_digest,
 )
 from neatsprint_iam.services.mailer import send_email
+from neatsprint_iam.services.webhooks import fanout_deliveries
 from neatsprint_iam.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -176,6 +177,7 @@ async def run_consumer(
                     for attempt in range(3):
                         try:
                             async with session_factory() as session:
+                                await fanout_deliveries(session, fields)
                                 await handle_event(session, fields, settings)
                             break
                         except Exception:  # noqa: BLE001 - retry, then acknowledge

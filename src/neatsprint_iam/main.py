@@ -18,6 +18,7 @@ from neatsprint_lib.events import run_relay
 from neatsprint_lib.logging import configure_logging
 from redis.asyncio import Redis
 
+from neatsprint_iam.api.api_keys import exchange_router, manage_router
 from neatsprint_iam.api.audit import router as audit_router
 from neatsprint_iam.api.auth import router as auth_router
 from neatsprint_iam.api.device_link import router as device_link_router
@@ -30,6 +31,7 @@ from neatsprint_iam.api.push import router as push_router
 from neatsprint_iam.api.roles import router as roles_router
 from neatsprint_iam.api.social import router as social_router
 from neatsprint_iam.api.users import router as users_router
+from neatsprint_iam.api.webhooks import router as webhooks_router
 from neatsprint_iam.security.keys import load_or_create_keys
 from neatsprint_iam.security.tokens import jwks
 from neatsprint_iam.services.accounts import (
@@ -37,6 +39,7 @@ from neatsprint_iam.services.accounts import (
     sync_system_roles,
 )
 from neatsprint_iam.services.event_consumer import run_consumer
+from neatsprint_iam.services.webhooks import run_worker as run_webhook_worker
 from neatsprint_iam.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -117,6 +120,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             )
         )
 
+    webhook_stop: asyncio.Event | None = None
+    webhook_task: asyncio.Task[None] | None = None
+    if engine is not None and settings.webhook_worker_enabled:
+        webhook_stop = asyncio.Event()
+        webhook_task = asyncio.create_task(
+            run_webhook_worker(
+                app.state.session_factory, webhook_stop, settings=settings
+            )
+        )
+
     try:
         yield
     finally:
@@ -134,6 +147,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                 await asyncio.wait_for(consumer_task, timeout=5)
             except TimeoutError:
                 consumer_task.cancel()
+        if webhook_stop is not None:
+            webhook_stop.set()
+        if webhook_task is not None:
+            try:
+                await asyncio.wait_for(webhook_task, timeout=5)
+            except TimeoutError:
+                webhook_task.cancel()
         redis = getattr(app.state, "redis", None)
         if redis is not None:
             await redis.aclose()
@@ -184,6 +204,9 @@ app.include_router(roles_router, prefix="/api/v1")
 app.include_router(invitations_router, prefix="/api/v1")
 app.include_router(notifications_router, prefix="/api/v1")
 app.include_router(push_router, prefix="/api/v1")
+app.include_router(manage_router, prefix="/api/v1")
+app.include_router(exchange_router, prefix="/api/v1")
+app.include_router(webhooks_router, prefix="/api/v1")
 app.include_router(privacy_router, prefix="/api/v1")
 app.include_router(internal_router)
 
