@@ -12,6 +12,7 @@ PUBLIC_PATHS = {
     "/api/v1/auth/forgot-password",
     "/api/v1/auth/reset-password",
     "/api/v1/auth/.well-known/jwks.json",
+    "/api/v1/auth/api-key/exchange",
     "/api/v1/auth/social/google",
     "/api/v1/auth/device-link/start",
     "/api/v1/auth/device-link/poll",

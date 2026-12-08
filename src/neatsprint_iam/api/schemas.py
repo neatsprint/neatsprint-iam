@@ -256,3 +256,79 @@ class DeviceLinkApproveRequest(BaseModel):
 class DeviceLinkPollRequest(BaseModel):
     link_id: UUID
     code_verifier: str = Field(min_length=32, max_length=128)
+
+
+class ApiKeyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    scopes: list[str] = Field(min_length=1, max_length=64)
+    expires_in_days: int | None = Field(default=None, ge=1, le=365)
+
+
+class ApiKeyOut(BaseModel):
+    id: UUID
+    name: str
+    prefix: str
+    scopes: list[str]
+    owner_id: UUID
+    created_at: datetime
+    last_used_at: datetime | None
+    expires_at: datetime | None
+    revoked_at: datetime | None
+    status: str
+
+
+class ApiKeyCreated(ApiKeyOut):
+    key: str
+
+
+class ApiKeyExchangeOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"  # noqa: S105 - OAuth token type, not a secret
+    expires_in: int
+    scopes: list[str]
+    tenant_id: UUID
+
+
+class WebhookCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    url: str = Field(min_length=8, max_length=1024)
+    description: str | None = Field(default=None, max_length=500)
+    event_types: list[str] = Field(min_length=1, max_length=32)
+    active: bool = True
+
+
+class WebhookUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    url: str | None = Field(default=None, min_length=8, max_length=1024)
+    description: str | None = Field(default=None, max_length=500)
+    event_types: list[str] | None = Field(default=None, min_length=1, max_length=32)
+    active: bool | None = None
+
+
+class WebhookOut(BaseModel):
+    id: UUID
+    name: str
+    url: str
+    description: str | None
+    event_types: list[str]
+    active: bool
+    created_at: datetime
+    last_delivery_at: datetime | None = None
+    last_delivery_status: str | None = None
+
+
+class WebhookCreated(WebhookOut):
+    secret: str
+
+
+class WebhookDeliveryOut(BaseModel):
+    id: UUID
+    event_id: UUID
+    event_type: str
+    status: str
+    attempts: int
+    response_status: int | None
+    last_error: str | None
+    next_attempt_at: datetime
+    delivered_at: datetime | None
+    created_at: datetime
