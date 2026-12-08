@@ -28,6 +28,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 USER_STATUSES = ("INVITED", "ACTIVE", "DISABLED")
 ERASURE_STATUSES = ("PENDING", "RUNNING", "COMPLETED", "FAILED")
+PUSH_PROVIDERS = ("FCM", "APNS", "WEB")
 
 
 class User(Base, TenantMixin, TimestampMixin, SoftDeleteMixin):
@@ -335,3 +336,32 @@ class Notification(Base, TenantMixin, TimestampMixin):
     link: Mapped[str | None] = mapped_column(String(512))
     source_event_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True))
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PushToken(Base, TenantMixin, TimestampMixin):
+    """A mobile/web push destination (P2-T07).
+
+    The provider token is a bearer secret: it is stored as-is to call FCM/APNs later,
+    never logged, and only returned to its owner as an opaque id.
+    """
+
+    __tablename__ = "push_tokens"
+    __table_args__ = (
+        UniqueConstraint("user_id", "token", name="uq_push_tokens_user_token"),
+        Index("ix_push_tokens_user", "user_id"),
+        CheckConstraint("provider IN ('FCM','APNS','WEB')", name="provider"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=new_id
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    token: Mapped[str] = mapped_column(String(512), nullable=False)
+    provider: Mapped[str] = mapped_column(String(16), nullable=False)
+    platform: Mapped[str] = mapped_column(String(16), nullable=False)
+    device_name: Mapped[str | None] = mapped_column(String(120))
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

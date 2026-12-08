@@ -133,6 +133,22 @@ class MfaChallengeOut(BaseModel):
     expires_in: int
 
 
+class PushTokenRegister(BaseModel):
+    token: str = Field(min_length=16, max_length=512)
+    provider: Literal["FCM", "APNS", "WEB"]
+    platform: str = Field(min_length=2, max_length=16)
+    device_name: str | None = Field(default=None, max_length=120)
+
+
+class PushTokenOut(BaseModel):
+    id: UUID
+    provider: str
+    platform: str
+    device_name: str | None
+    last_seen_at: datetime
+    created_at: datetime
+
+
 class UserOut(BaseModel):
     id: UUID
     email: str

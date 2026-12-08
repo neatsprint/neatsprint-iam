@@ -157,7 +157,7 @@ async def create_invitation(
     )
     await session.commit()
 
-    await send_invitation(request, to=email, token=raw_token)
+    await send_invitation(request.app.state.settings, to=email, token=raw_token)
     dev_token = raw_token if request.app.state.settings.environment == "local" else None
     return JSONResponse(
         envelope(request, _out(invitation, dev_token).model_dump(mode="json")),
@@ -253,7 +253,7 @@ async def resend_invitation(
         request=request,
     )
     await session.commit()
-    await send_invitation(request, to=invitation.email, token=raw_token)
+    await send_invitation(request.app.state.settings, to=invitation.email, token=raw_token)
 
     dev_token = raw_token if request.app.state.settings.environment == "local" else None
     return JSONResponse(

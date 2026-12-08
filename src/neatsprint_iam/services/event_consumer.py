@@ -22,6 +22,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neatsprint_iam.db.models import Notification, User
+from neatsprint_iam.services.assignment_email import (
+    AssignmentNotice,
+    render_assignment_digest,
+)
+from neatsprint_iam.services.mailer import send_email
+from neatsprint_iam.settings import Settings
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +41,9 @@ def _uuid(value: object) -> UUID | None:
         return None
 
 
-async def handle_event(session: AsyncSession, fields: dict[str, Any]) -> bool:
+async def handle_event(
+    session: AsyncSession, fields: dict[str, Any], settings: Settings
+) -> bool:
     if fields.get("event_type") != ASSIGNMENT_EVENT:
         return False
     tenant_id = _uuid(fields.get("tenant_id"))
@@ -86,11 +94,39 @@ async def handle_event(session: AsyncSession, fields: dict[str, Any]) -> bool:
             source_event_id=event_id,
         )
     )
+    recipient_name = user.full_name
+    recipient_email = user.email
+    actor = await session.get(User, actor_id) if actor_id is not None else None
+    actor_name = actor.full_name if actor is not None else "A teammate"
+    project_name = str(payload.get("project_name") or "Project").strip() or "Project"
     try:
         await session.commit()
     except IntegrityError:
         await session.rollback()
         return False
+
+    # In-app notification is committed; email is best-effort and never blocks delivery.
+    if settings.email_enabled:
+        content = render_assignment_digest(
+            recipient_name=recipient_name,
+            actor_name=actor_name,
+            notices=[
+                AssignmentNotice(
+                    item_key=item_key,
+                    item_title=item_title or "Untitled item",
+                    project_name=project_name,
+                    link=f"{settings.web_base_url}/projects/{project_id}/backlog",
+                )
+            ],
+            settings_url=settings.web_base_url,
+        )
+        await send_email(
+            settings,
+            to=recipient_email,
+            subject=content.subject,
+            body=content.text,
+            html=content.html,
+        )
     return True
 
 
@@ -109,6 +145,7 @@ async def run_consumer(
     group: str,
     stop: asyncio.Event,
     *,
+    settings: Settings,
     block_ms: int = 2000,
 ) -> None:
     redis = Redis.from_url(redis_url, decode_responses=True)
@@ -139,7 +176,7 @@ async def run_consumer(
                     for attempt in range(3):
                         try:
                             async with session_factory() as session:
-                                await handle_event(session, fields)
+                                await handle_event(session, fields, settings)
                             break
                         except Exception:  # noqa: BLE001 - retry, then acknowledge
                             logger.exception(
