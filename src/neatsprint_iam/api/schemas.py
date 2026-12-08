@@ -332,3 +332,16 @@ class WebhookDeliveryOut(BaseModel):
     next_attempt_at: datetime
     delivered_at: datetime | None
     created_at: datetime
+
+
+class NotificationPreferenceOut(BaseModel):
+    type: str
+    label: str
+    description: str
+    in_app: bool
+    email: bool
+
+
+class NotificationPreferenceUpdate(BaseModel):
+    in_app: bool
+    email: bool

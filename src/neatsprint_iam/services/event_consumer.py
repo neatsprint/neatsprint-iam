@@ -21,18 +21,20 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from neatsprint_iam.db.models import Notification, User
+from neatsprint_iam.db.models import Notification, NotificationPreference, User
 from neatsprint_iam.services.assignment_email import (
     AssignmentNotice,
     render_assignment_digest,
 )
 from neatsprint_iam.services.mailer import send_email
+from neatsprint_iam.services.notification_preferences import resolve as wants
 from neatsprint_iam.services.webhooks import fanout_deliveries
 from neatsprint_iam.settings import Settings
 
 logger = logging.getLogger(__name__)
 
 ASSIGNMENT_EVENT = "item.assigned"
+NOTIFICATION_TYPE = "ITEM_ASSIGNED"
 
 
 def _uuid(value: object) -> UUID | None:
@@ -83,31 +85,47 @@ async def handle_event(
         )
         return False
 
-    session.add(
-        Notification(
-            id=new_id(),
-            tenant_id=tenant_id,
-            user_id=assignee_id,
-            type="ITEM_ASSIGNED",
-            title=f"{item_key} assigned to you",
-            body=item_title or None,
-            link=f"/projects/{project_id}/backlog",
-            source_event_id=event_id,
-        )
+    preferences = list(
+        (
+            await session.execute(
+                select(NotificationPreference).where(
+                    NotificationPreference.user_id == assignee_id
+                )
+            )
+        ).scalars()
     )
+    in_app = wants(preferences, NOTIFICATION_TYPE, "in_app")
+    email = wants(preferences, NOTIFICATION_TYPE, "email")
+    if not in_app and not email:
+        return False
+
+    if in_app:
+        session.add(
+            Notification(
+                id=new_id(),
+                tenant_id=tenant_id,
+                user_id=assignee_id,
+                type=NOTIFICATION_TYPE,
+                title=f"{item_key} assigned to you",
+                body=item_title or None,
+                link=f"/projects/{project_id}/backlog",
+                source_event_id=event_id,
+            )
+        )
     recipient_name = user.full_name
     recipient_email = user.email
     actor = await session.get(User, actor_id) if actor_id is not None else None
     actor_name = actor.full_name if actor is not None else "A teammate"
     project_name = str(payload.get("project_name") or "Project").strip() or "Project"
-    try:
-        await session.commit()
-    except IntegrityError:
-        await session.rollback()
-        return False
+    if in_app:
+        try:
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+            return False
 
     # In-app notification is committed; email is best-effort and never blocks delivery.
-    if settings.email_enabled:
+    if email and settings.email_enabled:
         content = render_assignment_digest(
             recipient_name=recipient_name,
             actor_name=actor_name,

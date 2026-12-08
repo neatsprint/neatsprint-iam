@@ -12,6 +12,7 @@ from neatsprint_lib.ids import new_id
 from sqlalchemy import (
     ARRAY,
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -337,6 +338,26 @@ class Notification(Base, TenantMixin, TimestampMixin):
     link: Mapped[str | None] = mapped_column(String(512))
     source_event_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True))
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class NotificationPreference(Base, TenantMixin):
+    """Per-user, per-type delivery preferences (P2-T17).
+
+    Missing rows mean the catalogue defaults; the table only stores explicit overrides.
+    Security mail (password reset, invitations, device link) is not controlled here.
+    """
+
+    __tablename__ = "notification_preferences"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    type: Mapped[str] = mapped_column(String(32), primary_key=True)
+    in_app: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    email: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class PushToken(Base, TenantMixin, TimestampMixin):

@@ -25,6 +25,7 @@ from neatsprint_iam.api.device_link import router as device_link_router
 from neatsprint_iam.api.internal import router as internal_router
 from neatsprint_iam.api.invitations import router as invitations_router
 from neatsprint_iam.api.mfa import router as mfa_router
+from neatsprint_iam.api.notification_preferences import router as notification_preferences_router
 from neatsprint_iam.api.notifications import router as notifications_router
 from neatsprint_iam.api.privacy import router as privacy_router
 from neatsprint_iam.api.push import router as push_router
@@ -203,6 +204,7 @@ app.include_router(mfa_router, prefix="/api/v1")
 app.include_router(roles_router, prefix="/api/v1")
 app.include_router(invitations_router, prefix="/api/v1")
 app.include_router(notifications_router, prefix="/api/v1")
+app.include_router(notification_preferences_router, prefix="/api/v1")
 app.include_router(push_router, prefix="/api/v1")
 app.include_router(manage_router, prefix="/api/v1")
 app.include_router(exchange_router, prefix="/api/v1")
