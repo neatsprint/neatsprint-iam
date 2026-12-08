@@ -419,7 +419,7 @@ async def forgot_password(
             request=request,
         )
         await session.commit()
-        await send_password_reset(request, to=user.email, token=raw_token)
+        await send_password_reset(request.app.state.settings, to=user.email, token=raw_token)
 
     # Always the same response: no account enumeration.
     return JSONResponse(

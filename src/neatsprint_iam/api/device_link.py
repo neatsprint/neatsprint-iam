@@ -333,7 +333,7 @@ async def poll_link(
 
     task = asyncio.create_task(
         send_device_link_notice(
-            request,
+            request.app.state.settings,
             to=user.email,
             device_name=record.device_name,
             ip=record.request_ip,

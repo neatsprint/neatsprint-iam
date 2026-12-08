@@ -6,13 +6,20 @@ import logging
 from email.message import EmailMessage
 
 import aiosmtplib
-from fastapi import Request
+
+from neatsprint_iam.settings import Settings
 
 logger = logging.getLogger(__name__)
 
 
-async def send_email(request: Request, *, to: str, subject: str, body: str) -> None:
-    settings = request.app.state.settings
+async def send_email(
+    settings: Settings,
+    *,
+    to: str,
+    subject: str,
+    body: str,
+    html: str | None = None,
+) -> None:
     if not settings.email_enabled:
         return
     message = EmailMessage()
@@ -20,6 +27,8 @@ async def send_email(request: Request, *, to: str, subject: str, body: str) -> N
     message["To"] = to
     message["Subject"] = subject
     message.set_content(body)
+    if html:
+        message.add_alternative(html, subtype="html")
     try:
         await aiosmtplib.send(
             message, hostname=settings.smtp_host, port=settings.smtp_port, timeout=5
@@ -28,11 +37,10 @@ async def send_email(request: Request, *, to: str, subject: str, body: str) -> N
         logger.exception("email_delivery_failed", extra={"to": to, "subject": subject})
 
 
-async def send_invitation(request: Request, *, to: str, token: str) -> None:
-    settings = request.app.state.settings
+async def send_invitation(settings: Settings, *, to: str, token: str) -> None:
     link = f"{settings.web_base_url}/accept-invitation?token={token}"
     await send_email(
-        request,
+        settings,
         to=to,
         subject="You have been invited to NeatSprint",
         body=(
@@ -43,11 +51,10 @@ async def send_invitation(request: Request, *, to: str, token: str) -> None:
     )
 
 
-async def send_password_reset(request: Request, *, to: str, token: str) -> None:
-    settings = request.app.state.settings
+async def send_password_reset(settings: Settings, *, to: str, token: str) -> None:
     link = f"{settings.web_base_url}/reset-password?token={token}"
     await send_email(
-        request,
+        settings,
         to=to,
         subject="Reset your NeatSprint password",
         body=(
@@ -59,10 +66,10 @@ async def send_password_reset(request: Request, *, to: str, token: str) -> None:
 
 
 async def send_device_link_notice(
-    request: Request, *, to: str, device_name: str, ip: str | None
+    settings: Settings, *, to: str, device_name: str, ip: str | None
 ) -> None:
     await send_email(
-        request,
+        settings,
         to=to,
         subject="New device signed in to NeatSprint",
         body=(

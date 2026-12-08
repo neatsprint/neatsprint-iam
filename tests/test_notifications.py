@@ -5,16 +5,19 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from neatsprint_iam.services import event_consumer
 from neatsprint_iam.services.assignment_email import (
     AssignmentNotice,
     render_assignment_digest,
 )
+from neatsprint_iam.settings import Settings
 
 TENANT_ID: UUID = uuid4()
 ASSIGNEE_ID: UUID = uuid4()
 PROJECT_ID: UUID = uuid4()
+SETTINGS = Settings(email_enabled=False)
 
 
 class _FakeResult:
@@ -44,6 +47,15 @@ class _FakeSession:
         return None
 
 
+def _user() -> SimpleNamespace:
+    return SimpleNamespace(
+        tenant_id=TENANT_ID,
+        deleted_at=None,
+        full_name="Mia Member",
+        email="mia@example.test",
+    )
+
+
 def _assignment_fields(**overrides: str) -> dict[str, str]:
     values = {
         "event_type": "item.assigned",
@@ -54,6 +66,7 @@ def _assignment_fields(**overrides: str) -> dict[str, str]:
             {
                 "item_id": str(uuid4()),
                 "project_id": str(PROJECT_ID),
+                "project_name": "Authentication",
                 "key": "AUTH-1",
                 "title": "Device-bound sessions",
                 "assignee_id": str(ASSIGNEE_ID),
@@ -65,9 +78,9 @@ def _assignment_fields(**overrides: str) -> dict[str, str]:
 
 
 async def test_assignment_event_creates_notification() -> None:
-    session = _FakeSession(SimpleNamespace(tenant_id=TENANT_ID, deleted_at=None))
+    session = _FakeSession(_user())
 
-    created = await event_consumer.handle_event(session, _assignment_fields())
+    created = await event_consumer.handle_event(session, _assignment_fields(), SETTINGS)
 
     assert created is True
     assert session.committed is True
@@ -83,25 +96,25 @@ async def test_self_assignment_is_ignored() -> None:
     payload = json.loads(fields["data"])
     payload["assignee_id"] = str(actor)
     fields["data"] = json.dumps(payload)
-    session = _FakeSession(SimpleNamespace(tenant_id=TENANT_ID, deleted_at=None))
+    session = _FakeSession(_user())
 
-    assert await event_consumer.handle_event(session, fields) is False
+    assert await event_consumer.handle_event(session, fields, SETTINGS) is False
     assert session.added == []
 
 
 async def test_unknown_assignee_is_ignored() -> None:
     session = _FakeSession(None)
 
-    assert await event_consumer.handle_event(session, _assignment_fields()) is False
+    assert await event_consumer.handle_event(session, _assignment_fields(), SETTINGS) is False
     assert session.added == []
 
 
 async def test_other_events_are_ignored() -> None:
-    session = _FakeSession(SimpleNamespace(tenant_id=TENANT_ID, deleted_at=None))
+    session = _FakeSession(_user())
 
     assert (
         await event_consumer.handle_event(
-            session, _assignment_fields(event_type="item.created")
+            session, _assignment_fields(event_type="item.created"), SETTINGS
         )
         is False
     )
@@ -170,3 +183,38 @@ def test_assignment_email_requires_absolute_links() -> None:
             notices=[],
             settings_url="https://app.neatsprint.test/settings",
         )
+
+
+async def test_assignment_event_sends_digest_email(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
+
+    async def fake_send(
+        settings: object,
+        *,
+        to: str,
+        subject: str,
+        body: str,
+        html: str | None = None,
+    ) -> None:
+        captured.update({"to": to, "subject": subject, "body": body, "html": html})
+
+    monkeypatch.setattr(event_consumer, "send_email", fake_send)
+    settings = Settings(email_enabled=True, web_base_url="https://app.neatsprint.test")
+    session = _FakeSession(_user())
+
+    created = await event_consumer.handle_event(session, _assignment_fields(), settings)
+
+    assert created is True
+    assert captured["to"] == "mia@example.test"
+    assert captured["subject"] == "1 item assigned to you"
+    assert "Authentication" in str(captured["body"])
+    assert "https://app.neatsprint.test/projects/" in str(captured["body"])
+
+
+def test_push_token_provider_is_validated() -> None:
+    from neatsprint_iam.api.schemas import PushTokenRegister
+
+    token = PushTokenRegister(token="t" * 20, provider="FCM", platform="ANDROID")
+    assert token.provider == "FCM"
+    with pytest.raises(ValidationError):
+        PushTokenRegister(token="t" * 20, provider="SMS", platform="IOS")

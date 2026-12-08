@@ -26,6 +26,7 @@ from neatsprint_iam.api.invitations import router as invitations_router
 from neatsprint_iam.api.mfa import router as mfa_router
 from neatsprint_iam.api.notifications import router as notifications_router
 from neatsprint_iam.api.privacy import router as privacy_router
+from neatsprint_iam.api.push import router as push_router
 from neatsprint_iam.api.roles import router as roles_router
 from neatsprint_iam.api.social import router as social_router
 from neatsprint_iam.api.users import router as users_router
@@ -112,6 +113,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                 settings.outbox_stream,
                 settings.events_consumer_group,
                 consumer_stop,
+                settings=settings,
             )
         )
 
@@ -181,6 +183,7 @@ app.include_router(mfa_router, prefix="/api/v1")
 app.include_router(roles_router, prefix="/api/v1")
 app.include_router(invitations_router, prefix="/api/v1")
 app.include_router(notifications_router, prefix="/api/v1")
+app.include_router(push_router, prefix="/api/v1")
 app.include_router(privacy_router, prefix="/api/v1")
 app.include_router(internal_router)
 

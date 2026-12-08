@@ -57,7 +57,7 @@ def render_assignment_digest(
     text_lines.extend(
         [
             "",
-            f"Manage notification settings: {settings_url}",
+            f"Open NeatSprint: {settings_url}",
             "You receive this because items were assigned to you in NeatSprint.",
         ]
     )
@@ -77,7 +77,7 @@ def render_assignment_digest(
         f"<p>Hi {escape(recipient_name)},</p>"
         f"<p>{escape(actor_name)} assigned {count} {item_word} to you:</p>"
         f"<ul>{rows}</ul>"
-        f'<p><a href="{escape(settings_url, quote=True)}">Manage notification settings</a></p>'
+        f'<p><a href="{escape(settings_url, quote=True)}">Open NeatSprint</a></p>'
         '<p style="color:#64748b;font-size:12px">'
         "You receive this because items were assigned to you in NeatSprint."
         "</p>"
