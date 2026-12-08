@@ -21,18 +21,27 @@ SETTINGS = Settings(email_enabled=False)
 
 
 class _FakeResult:
+    def __init__(self, scalars: list[object] | None = None) -> None:
+        self._scalars = scalars or []
+
     def first(self) -> None:
         return None
 
+    def scalars(self) -> list[object]:
+        return self._scalars
+
 
 class _FakeSession:
-    def __init__(self, user: object | None = None) -> None:
+    def __init__(
+        self, user: object | None = None, preferences: list[object] | None = None
+    ) -> None:
         self.user = user
+        self.preferences = preferences or []
         self.added: list[object] = []
         self.committed = False
 
     async def execute(self, statement: object) -> _FakeResult:
-        return _FakeResult()
+        return _FakeResult(self.preferences)
 
     async def get(self, model: object, key: object) -> object | None:
         return self.user
@@ -218,3 +227,37 @@ def test_push_token_provider_is_validated() -> None:
     assert token.provider == "FCM"
     with pytest.raises(ValidationError):
         PushTokenRegister(token="t" * 20, provider="SMS", platform="IOS")
+
+
+async def test_disabled_preferences_skip_notification_and_email() -> None:
+    preferences = [SimpleNamespace(type="ITEM_ASSIGNED", in_app=False, email=False)]
+    session = _FakeSession(_user(), preferences)
+
+    assert await event_consumer.handle_event(session, _assignment_fields(), SETTINGS) is False
+    assert session.added == []
+    assert session.committed is False
+
+
+async def test_email_only_preference_sends_without_in_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    async def fake_send(
+        settings: object,
+        *,
+        to: str,
+        subject: str,
+        body: str,
+        html: str | None = None,
+    ) -> None:
+        captured["to"] = to
+
+    monkeypatch.setattr(event_consumer, "send_email", fake_send)
+    preferences = [SimpleNamespace(type="ITEM_ASSIGNED", in_app=False, email=True)]
+    session = _FakeSession(_user(), preferences)
+    settings = Settings(email_enabled=True, web_base_url="https://app.neatsprint.test")
+
+    assert await event_consumer.handle_event(session, _assignment_fields(), settings) is True
+    assert session.added == []
+    assert captured["to"] == "mia@example.test"
