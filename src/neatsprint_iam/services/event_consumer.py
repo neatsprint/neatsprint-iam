@@ -28,6 +28,8 @@ from neatsprint_iam.services.assignment_email import (
 )
 from neatsprint_iam.services.mailer import send_email
 from neatsprint_iam.services.notification_preferences import resolve as wants
+from neatsprint_iam.services.push_delivery import send_push_for_user
+from neatsprint_iam.services.push_sender import PushMessage
 from neatsprint_iam.services.webhooks import fanout_deliveries
 from neatsprint_iam.settings import Settings
 
@@ -61,6 +63,7 @@ async def handle_event(
     assignee_id = _uuid(payload.get("assignee_id"))
     actor_id = _uuid(fields.get("actor_id"))
     project_id = _uuid(payload.get("project_id"))
+    item_id = _uuid(payload.get("item_id"))
     item_key = str(payload.get("key") or "").strip()
     item_title = str(payload.get("title") or "").strip()
     if not assignee_id or not project_id or not item_key:
@@ -99,6 +102,11 @@ async def handle_event(
     if not in_app and not email:
         return False
 
+    # The item id lets the mobile app open the item itself instead of the project backlog.
+    link = f"/projects/{project_id}/backlog"
+    if item_id is not None:
+        link = f"{link}?item={item_id}"
+
     if in_app:
         session.add(
             Notification(
@@ -108,7 +116,7 @@ async def handle_event(
                 type=NOTIFICATION_TYPE,
                 title=f"{item_key} assigned to you",
                 body=item_title or None,
-                link=f"/projects/{project_id}/backlog",
+                link=link,
                 source_event_id=event_id,
             )
         )
@@ -145,6 +153,22 @@ async def handle_event(
             subject=content.subject,
             body=content.text,
             html=content.html,
+        )
+
+    # Push mirrors the in-app notification. Best effort: a provider failure is logged, never
+    # surfaced to the event stream, and disabled unless FCM credentials are configured.
+    if in_app:
+        await send_push_for_user(
+            settings,
+            session,
+            tenant_id=tenant_id,
+            user_id=assignee_id,
+            message=PushMessage(
+                title=f"{item_key} assigned to you",
+                body=item_title or None,
+                link=link,
+                type=NOTIFICATION_TYPE,
+            ),
         )
     return True
 
