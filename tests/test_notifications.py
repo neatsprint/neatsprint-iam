@@ -88,8 +88,9 @@ def _assignment_fields(**overrides: str) -> dict[str, str]:
 
 async def test_assignment_event_creates_notification() -> None:
     session = _FakeSession(_user())
+    fields = _assignment_fields()
 
-    created = await event_consumer.handle_event(session, _assignment_fields(), SETTINGS)
+    created = await event_consumer.handle_event(session, fields, SETTINGS)
 
     assert created is True
     assert session.committed is True
@@ -97,6 +98,36 @@ async def test_assignment_event_creates_notification() -> None:
     notification = session.added[0]
     assert notification.user_id == ASSIGNEE_ID
     assert "AUTH-1" in notification.title
+    # The item id rides on the link so the mobile app can open the item, not just the backlog.
+    assert notification.link == (
+        f"/projects/{PROJECT_ID}/backlog?item={json.loads(fields['data'])['item_id']}"
+    )
+
+
+async def test_assignment_event_pushes_to_the_assignee(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pushes: list[tuple[object, object, object]] = []
+
+    async def record_push(settings: object, session: object, **kwargs: object) -> None:
+        pushes.append((kwargs["tenant_id"], kwargs["user_id"], kwargs["message"]))
+
+    monkeypatch.setattr(event_consumer, "send_push_for_user", record_push)
+    fields = _assignment_fields()
+    payload = json.loads(fields["data"])
+    session = _FakeSession(_user())
+
+    created = await event_consumer.handle_event(session, fields, SETTINGS)
+
+    assert created is True
+    assert len(pushes) == 1
+    tenant_id, user_id, message = pushes[0]
+    assert tenant_id == TENANT_ID
+    assert user_id == ASSIGNEE_ID
+    assert message.type == "ITEM_ASSIGNED"
+    assert message.title == "AUTH-1 assigned to you"
+    assert message.body == "Device-bound sessions"
+    assert message.link == f"/projects/{PROJECT_ID}/backlog?item={payload['item_id']}"
 
 
 async def test_self_assignment_is_ignored() -> None:

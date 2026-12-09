@@ -35,6 +35,12 @@ class Settings(ServiceSettings):
     webhook_allow_private_hosts: bool = True
     webhook_worker_enabled: bool = True
 
+    # Push delivery settings (P2-T10, ADR-039). Disabled until a Firebase service account is
+    # configured, exactly like email; missing credentials never block the event consumer.
+    push_enabled: bool = False
+    fcm_service_account_json: str | None = None
+    push_timeout_seconds: float = 5.0
+
     bootstrap_token: str | None = None
     core_internal_url: str = "http://neatsprint-core:8000"
     monitoring_internal_url: str = "http://neatsprint-monitoring:8000"
