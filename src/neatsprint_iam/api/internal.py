@@ -1,17 +1,18 @@
 from __future__ import annotations
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from neatsprint_lib.errors import ApiError
 from neatsprint_lib.events import enqueue
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
 
 from neatsprint_iam.api.deps import AdminSessionDep, require_bootstrap
 from neatsprint_iam.api.responses import envelope
 from neatsprint_iam.api.schemas import BootstrapUserRequest, UserLookupRequest
-from neatsprint_iam.db.models import Role, User, UserCredential
+from neatsprint_iam.db.models import RefreshToken, Role, Session, User, UserCredential
 from neatsprint_iam.security.passwords import hash_password
 from neatsprint_iam.services.accounts import (
     ensure_system_roles,
@@ -175,5 +176,32 @@ async def lookup_users(
                 }
                 for user in rows
             ],
+        )
+    )
+
+@router.delete(
+    "/tenants/{tenant_id}/sessions",
+    summary="Revoke every session in a tenant (suspension)",
+)
+async def revoke_tenant_sessions(
+    tenant_id: str, _: BootstrapDep, request: Request, session: AdminSessionDep
+) -> JSONResponse:
+    try:
+        parsed = UUID(tenant_id)
+    except ValueError as exc:
+        raise ApiError(422, "validation_failed", "Invalid tenant id.") from exc
+    result = await session.execute(
+        update(Session)
+        .where(Session.tenant_id == parsed, Session.revoked_at.is_(None))
+        .values(revoked_at=func.now(), revoke_reason="tenant_suspended")
+    )
+    sessions = select(Session.id).where(Session.tenant_id == parsed)
+    await session.execute(
+        delete(RefreshToken).where(RefreshToken.session_id.in_(sessions))
+    )
+    await session.commit()
+    return JSONResponse(
+        envelope(
+            request, {"sessions_revoked": int(getattr(result, "rowcount", 0) or 0)}
         )
     )

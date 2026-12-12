@@ -67,6 +67,7 @@ from neatsprint_iam.services.mfa import (
     verify_totp,
 )
 from neatsprint_iam.services.session_tokens import issue_tokens, start_session
+from neatsprint_iam.services.tenant_status import tenant_is_active
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -113,6 +114,13 @@ async def login(
         )
         await session.commit()
         raise ApiError(401, "invalid_credentials", "Invalid email or password.")
+
+    if not await tenant_is_active(request, user.tenant_id):
+        raise ApiError(
+            403,
+            "tenant_suspended",
+            "This workspace is suspended. Contact your platform administrator.",
+        )
 
     if needs_rehash(credential.password_hash):
         from neatsprint_iam.security.passwords import hash_password
