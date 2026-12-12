@@ -31,6 +31,7 @@ from neatsprint_iam.api.privacy import router as privacy_router
 from neatsprint_iam.api.push import router as push_router
 from neatsprint_iam.api.roles import router as roles_router
 from neatsprint_iam.api.social import router as social_router
+from neatsprint_iam.api.tenancy_api import router as tenancy_router
 from neatsprint_iam.api.users import router as users_router
 from neatsprint_iam.api.webhooks import router as webhooks_router
 from neatsprint_iam.security.keys import load_or_create_keys
@@ -211,6 +212,7 @@ app.include_router(exchange_router, prefix="/api/v1")
 app.include_router(webhooks_router, prefix="/api/v1")
 app.include_router(privacy_router, prefix="/api/v1")
 app.include_router(internal_router)
+app.include_router(tenancy_router)
 
 
 @app.get("/", include_in_schema=False)
