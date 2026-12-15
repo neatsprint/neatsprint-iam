@@ -33,6 +33,25 @@ def normalise_email(email: str) -> str:
     return email.strip().lower()
 
 
+def split_full_name(full_name: str) -> tuple[str, str]:
+    """Derive (first, last) from the canonical ``full_name`` field.
+
+    The first word is the given name; everything after it stays the family name so a user with a
+    compound surname keeps it intact.
+    """
+    parts = full_name.strip().split(None, 1)
+    if not parts:
+        return "", ""
+    return parts[0], parts[1].strip() if len(parts) > 1 else ""
+
+
+def compose_full_name(first_name: str, last_name: str) -> str:
+    """Join first and last name into the single ``full_name`` stored for every service."""
+    first = " ".join(first_name.split())
+    last = " ".join(last_name.split())
+    return f"{first} {last}".strip()
+
+
 async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
     result = await session.execute(
         select(User).where(User.email == normalise_email(email), User.deleted_at.is_(None))

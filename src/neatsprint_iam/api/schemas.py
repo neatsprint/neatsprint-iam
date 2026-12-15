@@ -39,6 +39,16 @@ class ResetPasswordRequest(BaseModel):
     captcha_token: str | None = None
 
 
+class ProfileUpdateRequest(BaseModel):
+    first_name: str = Field(min_length=1, max_length=80)
+    last_name: str = Field(default="", max_length=80)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=10, max_length=256)
+
+
 class GoogleLoginRequest(BaseModel):
     id_token: str = Field(min_length=20, max_length=8192)
     device: DeviceInfo | None = None
@@ -77,6 +87,8 @@ class ProfileOut(BaseModel):
     id: UUID
     email: str
     full_name: str
+    first_name: str = ""
+    last_name: str = ""
     tenant_id: UUID
     status: str
     job_title: str | None
@@ -85,6 +97,7 @@ class ProfileOut(BaseModel):
     roles: list[str]
     permissions: list[str]
     last_login_at: datetime | None
+    has_password: bool = True
     mfa_required: bool = False
     mfa_enrolled: bool = False
 

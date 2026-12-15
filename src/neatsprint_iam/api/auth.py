@@ -12,15 +12,18 @@ from neatsprint_lib.errors import ApiError
 from neatsprint_lib.events import enqueue
 from neatsprint_lib.ids import new_id
 from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from neatsprint_iam.api.deps import TenantSessionDep
 from neatsprint_iam.api.responses import envelope
 from neatsprint_iam.api.schemas import (
+    ChangePasswordRequest,
     DeviceSessionRequest,
     ForgotPasswordRequest,
     LoginRequest,
     MfaLoginRequest,
     ProfileOut,
+    ProfileUpdateRequest,
     RefreshRequest,
     ResetPasswordRequest,
     SessionOut,
@@ -44,10 +47,12 @@ from neatsprint_iam.security.tokens import (
     new_refresh_token,
 )
 from neatsprint_iam.services.accounts import (
+    compose_full_name,
     effective_permissions,
     get_user_by_email,
     normalise_email,
     roles_for_user,
+    split_full_name,
 )
 from neatsprint_iam.services.audit import audit
 from neatsprint_iam.services.captcha import verify_captcha
@@ -363,19 +368,21 @@ async def logout(principal: PrincipalDep, request: Request, session: TenantSessi
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/me", summary="Current user profile and permissions")
-async def me(principal: PrincipalDep, request: Request, session: TenantSessionDep) -> JSONResponse:
+async def _profile_out(
+    session: AsyncSession, request: Request, user: User
+) -> ProfileOut:
     settings = request.app.state.settings
-    user = await session.get(User, principal.user_id)
-    if user is None or user.status != "ACTIVE":
-        raise ApiError(401, "invalid_credentials", "This account is not active.")
     roles = [role.code for role in await roles_for_user(session, user.id)]
     _, permissions = await effective_permissions(session, user.id)
     mfa = await get_mfa(session, user.id)
-    profile = ProfileOut(
+    credential = await session.get(UserCredential, user.id)
+    first_name, last_name = split_full_name(user.full_name)
+    return ProfileOut(
         id=user.id,
         email=user.email,
         full_name=user.full_name,
+        first_name=first_name,
+        last_name=last_name,
         tenant_id=user.tenant_id,
         status=user.status,
         job_title=user.job_title,
@@ -384,10 +391,165 @@ async def me(principal: PrincipalDep, request: Request, session: TenantSessionDe
         roles=roles,
         permissions=permissions,
         last_login_at=user.last_login_at,
+        has_password=credential is not None,
         mfa_required=required_for_roles(roles, settings),
         mfa_enrolled=bool(mfa and mfa.confirmed_at is not None),
     )
+
+
+@router.get("/me", summary="Current user profile and permissions")
+async def me(principal: PrincipalDep, request: Request, session: TenantSessionDep) -> JSONResponse:
+    user = await session.get(User, principal.user_id)
+    if user is None or user.status != "ACTIVE":
+        raise ApiError(401, "invalid_credentials", "This account is not active.")
+    profile = await _profile_out(session, request, user)
     return JSONResponse(envelope(request, profile.model_dump(mode="json")))
+
+
+@router.patch("/me", summary="Update my first and last name")
+async def update_me(
+    payload: ProfileUpdateRequest,
+    principal: PrincipalDep,
+    request: Request,
+    session: TenantSessionDep,
+) -> JSONResponse:
+    user = await session.get(User, principal.user_id)
+    if user is None or user.status != "ACTIVE":
+        raise ApiError(401, "invalid_credentials", "This account is not active.")
+    first_name = " ".join(payload.first_name.split())
+    last_name = " ".join(payload.last_name.split())
+    if not first_name:
+        raise ApiError(
+            422,
+            "validation_failed",
+            "Enter a first name.",
+            errors=[
+                {
+                    "field": "first_name",
+                    "code": "required",
+                    "message": "Enter a first name.",
+                }
+            ],
+        )
+    full_name = compose_full_name(first_name, last_name)
+    if len(full_name) > 160:
+        raise ApiError(
+            422,
+            "validation_failed",
+            "The name is too long.",
+            errors=[
+                {
+                    "field": "last_name",
+                    "code": "too_long",
+                    "message": "First and last name together must be 160 characters or fewer.",
+                }
+            ],
+        )
+    before = {"full_name": user.full_name}
+    user.full_name = full_name
+    await audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor_id=principal.user_id,
+        action="user.profile_updated",
+        target_type="user",
+        target_id=str(user.id),
+        before=before,
+        after={"full_name": full_name},
+        request=request,
+    )
+    enqueue(
+        session,
+        event_type="user.updated",
+        tenant_id=principal.tenant_id,
+        actor_id=principal.user_id,
+        payload={"user_id": str(user.id), "status": user.status},
+    )
+    await session.commit()
+    profile = await _profile_out(session, request, user)
+    return JSONResponse(envelope(request, profile.model_dump(mode="json")))
+
+
+@router.post(
+    "/me/password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Change my password",
+)
+async def change_password(
+    payload: ChangePasswordRequest,
+    principal: PrincipalDep,
+    request: Request,
+    session: TenantSessionDep,
+) -> Response:
+    user = await session.get(User, principal.user_id)
+    if user is None or user.status != "ACTIVE":
+        raise ApiError(401, "invalid_credentials", "This account is not active.")
+    credential = await session.get(UserCredential, user.id)
+    if credential is None:
+        raise ApiError(
+            409,
+            "password_not_set",
+            "This account signs in with Google and has no password to change.",
+        )
+    if not verify_password(credential.password_hash, payload.current_password):
+        raise ApiError(403, "invalid_password", "The current password is not correct.")
+    problems = password_problems(
+        payload.new_password, min_length=request.app.state.settings.password_min_length
+    )
+    if problems:
+        raise ApiError(
+            422,
+            "validation_failed",
+            "The password does not meet the policy.",
+            errors=[
+                {"field": "new_password", "code": "weak_password", "message": item}
+                for item in problems
+            ],
+        )
+    if verify_password(credential.password_hash, payload.new_password):
+        raise ApiError(
+            422,
+            "password_unchanged",
+            "Choose a password different from your current one.",
+        )
+
+    credential.password_hash = hash_password(payload.new_password)
+    now = datetime.now(tz=UTC)
+    query = select(Session).where(
+        Session.user_id == user.id, Session.revoked_at.is_(None)
+    )
+    current_session = None
+    if principal.session_id:
+        try:
+            current_session = UUID(principal.session_id)
+        except ValueError:
+            current_session = None
+    if current_session is not None:
+        query = query.where(Session.id != current_session)
+    other_sessions = list((await session.execute(query)).scalars())
+    for row in other_sessions:
+        row.revoked_at = now
+        row.revoke_reason = "password_changed"
+    if other_sessions:
+        await session.execute(
+            update(RefreshToken)
+            .where(
+                RefreshToken.session_id.in_([row.id for row in other_sessions]),
+                RefreshToken.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+        )
+    await audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor_id=principal.user_id,
+        action="auth.password_changed",
+        target_type="user",
+        target_id=str(user.id),
+        request=request,
+    )
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
