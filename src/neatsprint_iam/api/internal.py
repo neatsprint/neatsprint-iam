@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import secrets
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 from neatsprint_lib.errors import ApiError
 from neatsprint_lib.events import enqueue
@@ -26,6 +27,27 @@ from neatsprint_iam.services.limits import enforce_user_seat_limit
 router = APIRouter(prefix="/internal", tags=["internal"])
 
 BootstrapDep = Annotated[None, Depends(require_bootstrap)]
+
+
+async def require_service(
+    request: Request,
+    x_service_token: Annotated[str | None, Header()] = None,
+) -> None:
+    """Service-to-service guard (``X-Service-Token``).
+
+    Lifecycle orchestration calls here from Core over the internal network. The operator bootstrap
+    token is a different credential and is not accepted on this route.
+    """
+
+    settings = request.app.state.settings
+    expected = settings.service_token or settings.bootstrap_token
+    if not expected or not x_service_token or not secrets.compare_digest(
+        x_service_token, expected
+    ):
+        raise ApiError(403, "permission_denied", "Invalid service token.")
+
+
+ServiceDep = Annotated[None, Depends(require_service)]
 
 
 def _bearer(request: Request) -> str:
@@ -184,7 +206,7 @@ async def lookup_users(
     summary="Revoke every session in a tenant (suspension)",
 )
 async def revoke_tenant_sessions(
-    tenant_id: str, _: BootstrapDep, request: Request, session: AdminSessionDep
+    tenant_id: str, _: ServiceDep, request: Request, session: AdminSessionDep
 ) -> JSONResponse:
     try:
         parsed = UUID(tenant_id)
