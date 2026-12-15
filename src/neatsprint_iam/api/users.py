@@ -22,12 +22,13 @@ from neatsprint_iam.api.schemas import (
     ProfileOut,
     UserOut,
 )
-from neatsprint_iam.db.models import Session, User
+from neatsprint_iam.db.models import Session, User, UserCredential
 from neatsprint_iam.services.accounts import (
     effective_permissions,
     get_user,
     roles_for_user,
     set_user_roles,
+    split_full_name,
 )
 from neatsprint_iam.services.audit import audit
 from neatsprint_iam.services.storage import (
@@ -293,10 +294,14 @@ async def profile(
     if user is None:
         raise ApiError(404, "not_found", "User not found.")
     roles, permissions = await effective_permissions(session, user.id)
+    credential = await session.get(UserCredential, user.id)
+    first_name, last_name = split_full_name(user.full_name)
     data = ProfileOut(
         id=user.id,
         email=user.email,
         full_name=user.full_name,
+        first_name=first_name,
+        last_name=last_name,
         tenant_id=user.tenant_id,
         status=user.status,
         job_title=user.job_title,
@@ -305,5 +310,6 @@ async def profile(
         roles=roles,
         permissions=permissions,
         last_login_at=user.last_login_at,
+        has_password=credential is not None,
     )
     return JSONResponse(envelope(request, data.model_dump(mode="json")))
