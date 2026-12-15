@@ -100,6 +100,8 @@ class ProfileOut(BaseModel):
     has_password: bool = True
     mfa_required: bool = False
     mfa_enrolled: bool = False
+    # Relative path to the current avatar; null until the user sets one.
+    avatar_url: str | None = None
 
 
 class MfaStatusOut(BaseModel):

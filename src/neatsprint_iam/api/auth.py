@@ -394,6 +394,7 @@ async def _profile_out(
         has_password=credential is not None,
         mfa_required=required_for_roles(roles, settings),
         mfa_enrolled=bool(mfa and mfa.confirmed_at is not None),
+        avatar_url=user.avatar_url,
     )
 
 
