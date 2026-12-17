@@ -22,18 +22,20 @@ async def audit(
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
     request: Request | None = None,
-) -> None:
-    session.add(
-        AuditLog(
-            tenant_id=tenant_id,
-            actor_id=actor_id,
-            action=action,
-            target_type=target_type,
-            target_id=target_id,
-            before=before,
-            after=after,
-            ip=request.client.host if request and request.client else None,
-            user_agent=request.headers.get("user-agent") if request else None,
-            request_id=getattr(request.state, "request_id", None) if request else None,
-        )
+    request_id: str | None = None,
+) -> AuditLog:
+    row = AuditLog(
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        before=before,
+        after=after,
+        ip=request.client.host if request and request.client else None,
+        user_agent=request.headers.get("user-agent") if request else None,
+        request_id=request_id
+        or (getattr(request.state, "request_id", None) if request else None),
     )
+    session.add(row)
+    return row
