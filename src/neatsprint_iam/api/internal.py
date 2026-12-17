@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import secrets
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 from neatsprint_lib.errors import ApiError
 from neatsprint_lib.events import enqueue
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 
 from neatsprint_iam.api.deps import AdminSessionDep, require_bootstrap
@@ -21,6 +22,7 @@ from neatsprint_iam.services.accounts import (
     normalise_email,
     set_user_roles,
 )
+from neatsprint_iam.services.audit import audit
 from neatsprint_iam.services.device_proof import enforce_device_proof
 from neatsprint_iam.services.limits import enforce_user_seat_limit
 
@@ -50,12 +52,60 @@ async def require_service(
 ServiceDep = Annotated[None, Depends(require_service)]
 
 
+class InternalAuditCreate(BaseModel):
+    """Audit record appended by another service for a policy decision (ADR-049)."""
+
+    actor_id: UUID | None = None
+    action: str = Field(min_length=1, max_length=64)
+    target_type: str | None = Field(default=None, max_length=32)
+    target_id: str | None = Field(default=None, max_length=64)
+    before: dict[str, Any] | None = None
+    after: dict[str, Any] | None = None
+    source_request_id: str | None = Field(default=None, max_length=64)
+
+
 def _bearer(request: Request) -> str:
     header = request.headers.get("Authorization", "")
     scheme, _, token = header.partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
         raise ApiError(401, "unauthenticated", "A bearer access token is required.")
     return token.strip()
+
+
+@router.post(
+    "/tenants/{tenant_id}/audit",
+    status_code=201,
+    summary="Append a tenant audit record (internal)",
+)
+async def internal_append_audit(
+    tenant_id: str,
+    payload: InternalAuditCreate,
+    _: ServiceDep,
+    request: Request,
+    session: AdminSessionDep,
+) -> JSONResponse:
+    """Service-to-service audit write (Monitoring/Worklog agent policy decisions)."""
+
+    try:
+        parsed = UUID(tenant_id)
+    except ValueError as exc:
+        raise ApiError(422, "validation_failed", "Invalid tenant id.") from exc
+    row = await audit(
+        session,
+        tenant_id=parsed,
+        actor_id=payload.actor_id,
+        action=payload.action,
+        target_type=payload.target_type,
+        target_id=payload.target_id,
+        before=payload.before,
+        after=payload.after,
+        request_id=payload.source_request_id,
+    )
+    await session.commit()
+    return JSONResponse(
+        envelope(request, {"id": str(row.id), "action": row.action}),
+        status_code=201,
+    )
 
 
 @router.get("/auth/verify", summary="ForwardAuth verification endpoint")
