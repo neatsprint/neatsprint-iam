@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, select, update
 from neatsprint_iam.api.deps import AdminSessionDep, require_bootstrap
 from neatsprint_iam.api.responses import envelope
 from neatsprint_iam.api.schemas import BootstrapUserRequest, UserLookupRequest
-from neatsprint_iam.db.models import RefreshToken, Role, Session, User, UserCredential
+from neatsprint_iam.db.models import RefreshToken, Role, Session, User, UserCredential, UserRole
 from neatsprint_iam.security.passwords import hash_password
 from neatsprint_iam.services.accounts import (
     ensure_system_roles,
@@ -227,15 +227,31 @@ async def lookup_users(
     request: Request,
     session: AdminSessionDep,
 ) -> JSONResponse:
-    rows = (
-        await session.execute(
-            select(User).where(
-                User.tenant_id == payload.tenant_id,
-                User.id.in_(payload.user_ids),
-                User.deleted_at.is_(None),
+    rows = list(
+        (
+            await session.execute(
+                select(User).where(
+                    User.tenant_id == payload.tenant_id,
+                    User.id.in_(payload.user_ids),
+                    User.deleted_at.is_(None),
+                )
             )
-        )
-    ).scalars()
+        ).scalars()
+    )
+    roles_by_user: dict[UUID, list[str]] = {}
+    if rows:
+        role_rows = (
+            await session.execute(
+                select(UserRole.user_id, Role.code)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(
+                    Role.tenant_id == payload.tenant_id,
+                    UserRole.user_id.in_([user.id for user in rows]),
+                )
+            )
+        ).all()
+        for user_id, code in role_rows:
+            roles_by_user.setdefault(user_id, []).append(str(code))
     return JSONResponse(
         envelope(
             request,
@@ -245,6 +261,7 @@ async def lookup_users(
                     "email": user.email,
                     "full_name": user.full_name,
                     "status": user.status,
+                    "roles": sorted(roles_by_user.get(user.id, [])),
                 }
                 for user in rows
             ],
