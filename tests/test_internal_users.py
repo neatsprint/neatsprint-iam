@@ -59,3 +59,49 @@ def test_lookup_returns_envelope() -> None:
     )
     assert response.status_code == 200
     assert response.json()["data"] == []
+
+
+def test_lookup_includes_role_codes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    user_id = PAYLOAD["user_ids"][0]
+    user = SimpleNamespace(
+        id=user_id,
+        email="ben@example.com",
+        full_name="Ben Owner",
+        status="ACTIVE",
+    )
+
+    class _RowsResult:
+        def scalars(self) -> list[SimpleNamespace]:
+            return [user]
+
+    class _RoleResult:
+        def all(self) -> list[tuple[str, str]]:
+            return [(user_id, "OWNER")]
+
+    class _Session:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def execute(self, statement: object) -> object:
+            self.calls += 1
+            return _RowsResult() if self.calls == 1 else _RoleResult()
+
+    async def _session() -> AsyncIterator[_Session]:
+        yield _Session()
+
+    app.dependency_overrides[get_session] = _session
+    response = TestClient(app).post(
+        "/internal/users/lookup", json=PAYLOAD, headers={"X-Bootstrap-Token": "test-token"}
+    )
+    assert response.status_code == 200
+    assert response.json()["data"] == [
+        {
+            "id": user_id,
+            "email": "ben@example.com",
+            "full_name": "Ben Owner",
+            "status": "ACTIVE",
+            "roles": ["OWNER"],
+        }
+    ]
