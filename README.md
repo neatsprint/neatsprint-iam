@@ -26,6 +26,37 @@ uv run uvicorn neatsprint_iam.main:app --reload --port 8000
 
 Or from the orchestrator: `docker compose up -d neatsprint-iam`.
 
+## Email (SMTP)
+
+Local development captures invitations and password-reset emails in Mailpit (`SMTP_HOST=mailpit`,
+`SMTP_PORT=1025`, no authentication or TLS). External providers are configured through the
+environment:
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `SMTP_HOST` | `mailpit` | SMTP hostname |
+| `SMTP_PORT` | `1025` | SMTP port |
+| `SMTP_FROM` | `NeatSprint <no-reply@neatsprint.local>` | From header; must be a verified sender/alias |
+| `SMTP_USERNAME` | unset | SMTP username (set together with `SMTP_PASSWORD`) |
+| `SMTP_PASSWORD` | unset | SMTP password or provider app password |
+| `SMTP_START_TLS` | `false` | Upgrade the connection with STARTTLS (typically port 587) |
+| `SMTP_USE_TLS` | `false` | Connect over implicit TLS (typically port 465) |
+| `SMTP_TIMEOUT_SECONDS` | `10` | SMTP connection timeout |
+| `EMAIL_ENABLED` | `true` | Set `false` to skip all outbound email |
+
+`SMTP_START_TLS` and `SMTP_USE_TLS` are mutually exclusive. Example for a Zoho Mail free
+organization on a custom domain (use an app password when Zoho two-factor authentication is on):
+
+```dotenv
+SMTP_HOST=smtp.zoho.com
+SMTP_PORT=587
+SMTP_FROM="NeatSprint <admin@neatsprint.com>"
+SMTP_USERNAME=admin@neatsprint.com
+SMTP_PASSWORD=<zoho-app-password>
+SMTP_START_TLS=true
+SMTP_USE_TLS=false
+```
+
 ## Endpoints
 
 | Method | Path | Purpose |

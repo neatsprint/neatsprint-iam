@@ -31,7 +31,14 @@ async def send_email(
         message.add_alternative(html, subtype="html")
     try:
         await aiosmtplib.send(
-            message, hostname=settings.smtp_host, port=settings.smtp_port, timeout=5
+            message,
+            hostname=settings.smtp_host,
+            port=settings.smtp_port,
+            username=settings.smtp_username or None,
+            password=settings.smtp_password or None,
+            start_tls=settings.smtp_start_tls,
+            use_tls=settings.smtp_use_tls,
+            timeout=settings.smtp_timeout_seconds,
         )
     except Exception:  # noqa: BLE001 - email failure must not break the API
         logger.exception("email_delivery_failed", extra={"to": to, "subject": subject})
