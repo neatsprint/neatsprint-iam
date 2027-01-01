@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Self
 
 from neatsprint_lib.settings import ServiceSettings
+from pydantic import model_validator
 
 
 class Settings(ServiceSettings):
@@ -60,6 +61,13 @@ class Settings(ServiceSettings):
     smtp_host: str = "mailpit"
     smtp_port: int = 1025
     smtp_from: str = "NeatSprint <no-reply@neatsprint.local>"
+    # Authenticated SMTP providers (SMTP username/password plus STARTTLS on port 587 or implicit
+    # TLS on port 465). Local Mailpit uses no authentication and no TLS.
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_start_tls: bool = False
+    smtp_use_tls: bool = False
+    smtp_timeout_seconds: float = 10.0
     email_enabled: bool = True
 
     captcha_secret: str | None = None
@@ -73,6 +81,14 @@ class Settings(ServiceSettings):
     s3_access_key: str | None = None
     s3_secret_key: str | None = None
     s3_region: str = "us-east-1"
+
+    @model_validator(mode="after")
+    def validate_smtp_settings(self) -> Self:
+        if self.smtp_start_tls and self.smtp_use_tls:
+            raise ValueError("SMTP_START_TLS and SMTP_USE_TLS are mutually exclusive")
+        if bool(self.smtp_username) != bool(self.smtp_password):
+            raise ValueError("SMTP_USERNAME and SMTP_PASSWORD must be set together")
+        return self
 
     @property
     def mfa_required_role_codes(self) -> frozenset[str]:
